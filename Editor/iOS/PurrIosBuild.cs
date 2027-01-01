@@ -46,6 +46,7 @@ namespace PurrNet.Cheetah.Editor
             var into = Path.Combine(path, Folder);
             if (Directory.Exists(into)) Directory.Delete(into, true); // An earlier build's, where Unity appends to a project
             Copy(from, into);
+            lines = WithNativeCall(into, lines);
 
             var projectPath = PBXProject.GetPBXProjectPath(path);
             var project = new PBXProject();
@@ -65,6 +66,8 @@ namespace PurrNet.Cheetah.Editor
             project.SetBuildProperty(game, "GCC_PRECOMPILE_PREFIX_HEADER", "NO");
             project.SetBuildProperty(game, "CLANG_ENABLE_MODULES", "NO");
             project.SetBuildProperty(game, "SKIP_INSTALL", "YES");
+            // The oldest iOS the app runs on. A new target has none, and Xcode then builds it for the newest one only
+            project.SetBuildProperty(game, "IPHONEOS_DEPLOYMENT_TARGET", PlayerSettings.iOS.targetOSVersionString);
             var sources = 0;
             for (var i = 1; i < lines.Length; i++)
             {
@@ -112,6 +115,26 @@ namespace PurrNet.Cheetah.Editor
             else if (File.Exists(packed)) File.Delete(packed);
 
             LocalNetwork(Path.Combine(path, "Info.plist"));
+        }
+
+        // The player's C# always names purr_native_call (PurrNative.Invoke), and purr writes it only for a game with
+        // [Native] methods: without one Xcode doesn't link the app. This says 0 for such a game, "unknown method", as
+        // other players do. The file is always there, so a project Unity appends to never names one that is gone.
+        static string[] WithNativeCall(string into, string[] lines)
+        {
+            if (!System.Array.Exists(lines, line => line.StartsWith("source\t"))) return lines; // Said below
+            const string name = "game/native_call.c";
+            var written = false;
+            foreach (var file in Directory.GetFiles(Path.Combine(into, "game"), "*.c", SearchOption.AllDirectories))
+                written |= File.ReadAllText(file).Contains("purr_native_call(");
+            File.WriteAllText(Path.Combine(into, name), written
+                ? "typedef int purr_native_call_is_the_games; // A file can't be empty\n"
+                : "#include \"purr/native.h\"\n\nPURR_NATIVE_EXPORT int32_t purr_native_call(uint32_t id, const purr_native_arg *args, uint32_t count)\n"
+                    + "{\n    (void)id;\n    (void)args;\n    (void)count;\n    return 0;\n}\n");
+            var all = new string[lines.Length + 1];
+            lines.CopyTo(all, 0);
+            all[lines.Length] = "source\t" + name + "\t-I@/include -std=c17";
+            return all;
         }
 
         // Players on one network reach each other directly (a host's address, a room's players): iOS asks the player
