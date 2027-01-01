@@ -265,10 +265,26 @@ namespace PurrNet.Cheetah.Editor
             var batch = Application.isBatchMode ? " --batch" : "";
             var heard = new PurrOutput();
             var built = PurrRun.Wait(purr, where, $"unity Assets -o \"{into}\" --assets Assets --release{dev}{flag}{ships}{batch}",
-                "the player's game", LimitSeconds, heard, start => start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable));
+                "the player's game", LimitSeconds, heard, start =>
+                {
+                    start.EnvironmentVariables.Remove(PurrConsensusRegistration.PublisherVariable);
+                    if (target == BuildTarget.Android) NameNdk(start);
+                });
             if (!built) throw new BuildFailedException("Purr: the game didn't build, so the player wasn't built:\n" + heard.Text(true));
             PurrBuild.RemoveLocated(ConsoleIdentifier);
             foreach (var said in heard.messages) said.Log(ConsoleIdentifier);
+        }
+
+        // purr looks for Google's NDK where these variables say, then in Android's own SDK folders. Unity's Android
+        // support has one too, in neither: it is named here, unless the machine names its own
+        static void NameNdk(ProcessStartInfo start)
+        {
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_NDK_HOME"))
+                || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ANDROID_NDK_ROOT"))) return;
+            var android = BuildPipeline.GetPlaybackEngineDirectory(BuildTarget.Android, BuildOptions.None);
+            if (string.IsNullOrEmpty(android)) return;
+            var ndk = Path.Combine(android, "NDK");
+            if (Directory.Exists(ndk)) start.EnvironmentVariables["ANDROID_NDK_HOME"] = ndk;
         }
 
         static string Relative(string from, string path)
